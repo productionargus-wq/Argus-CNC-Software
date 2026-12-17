@@ -1,7 +1,8 @@
 """
-Argus CAD CAM - View and Edit menu order.
+Argus CAD CAM - View, Edit and Help menu order.
 
-Rearranges the View menu (with a View > Advanced submenu) and the Edit menu.
+Rearranges the View menu (with a View > Advanced submenu) and the Edit menu,
+and reduces the Help menu to "What's This?" (more entries will be added later).
 The app rebuilds its menus on every workbench switch, so the order is applied
 again after each switch and whenever a menu is opened. Commands not listed here
 keep their place after the item they followed, so other workbenches' additions
@@ -42,10 +43,17 @@ _ARGUS_EDIT_ORDER = [
     "Std_DlgPreferences",
 ]
 
-# menu name -> (order, submenu title, submenu order, a command that must be present)
+# Help keeps only these commands; everything else is removed from the menu.
+_ARGUS_HELP_ORDER = [
+    "Std_WhatsThis",
+]
+
+# menu name -> (order, submenu title, submenu order, a command that must be present,
+#               drop commands that are not listed)
 _ARGUS_MENUS = {
-    "&View": (_ARGUS_VIEW_ORDER, "&Advanced", _ARGUS_VIEW_ADVANCED, "Std_RandomColor"),
-    "&Edit": (_ARGUS_EDIT_ORDER, None, [], "Std_Undo"),
+    "&View": (_ARGUS_VIEW_ORDER, "&Advanced", _ARGUS_VIEW_ADVANCED, "Std_RandomColor", False),
+    "&Edit": (_ARGUS_EDIT_ORDER, None, [], "Std_Undo", False),
+    "&Help": (_ARGUS_HELP_ORDER, None, [], "Std_WhatsThis", True),
 }
 
 
@@ -54,7 +62,7 @@ def _argus_key(action):
     return data if isinstance(data, str) else ""
 
 
-def _argus_arrange_menu(menu, order, sub_title, sub_order, required):
+def _argus_arrange_menu(menu, order, sub_title, sub_order, required, drop_others=False):
     if menu is None or menu.property("argusArranged"):
         return
     actions = list(menu.actions())
@@ -73,7 +81,7 @@ def _argus_arrange_menu(menu, order, sub_title, sub_order, required):
         if key in known:
             groups.setdefault(key, []).append(a)
             prev = key
-        else:
+        elif not drop_others:
             extras.setdefault(prev, []).append(a)
 
     for a in actions:
