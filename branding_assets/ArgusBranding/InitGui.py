@@ -14,6 +14,16 @@ try:
 except Exception:
     pass
 
+# Built-in themes were renamed "FreeCAD Light/Dark/Classic" -> "Argus Light/Dark/Classic".
+# Move a saved old theme name over so Preferences > General > Theme shows the right entry.
+try:
+    _mw_prefs = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/MainWindow")
+    _theme = _mw_prefs.GetString("Theme", "")
+    if _theme in ("FreeCAD Light", "FreeCAD Dark", "FreeCAD Classic"):
+        _mw_prefs.SetString("Theme", "Argus " + _theme[len("FreeCAD "):])
+except Exception:
+    pass
+
 if FreeCAD.GuiUp:
     import FreeCADGui
     from PySide import QtCore, QtGui
