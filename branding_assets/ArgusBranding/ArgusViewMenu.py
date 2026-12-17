@@ -1,10 +1,11 @@
 """
-Argus CAD CAM - View menu order.
+Argus CAD CAM - View and Edit menu order.
 
-Rearranges the View menu and adds a View > Advanced submenu. The app rebuilds its
-menus on every workbench switch, so the order is applied again after each switch
-and whenever the menu is opened. Commands not listed here keep their place after
-the item they followed, so other workbenches' additions are not lost.
+Rearranges the View menu (with a View > Advanced submenu) and the Edit menu.
+The app rebuilds its menus on every workbench switch, so the order is applied
+again after each switch and whenever a menu is opened. Commands not listed here
+keep their place after the item they followed, so other workbenches' additions
+are not lost (e.g. Part Design's own Duplicate command in Edit).
 """
 
 import FreeCAD
@@ -12,6 +13,7 @@ import FreeCADGui
 from PySide import QtCore, QtGui
 
 _ARGUS_SEP = "---"
+
 _ARGUS_VIEW_ORDER = [
     "Standard &Views", "&Zoom", "Std_MainFullscreen", _ARGUS_SEP,
     "Std_DrawStyle", "Std_OrthographicCamera", "Std_PerspectiveCamera",
@@ -22,29 +24,47 @@ _ARGUS_VIEW_ORDER = [
     "Std_ToolBarMenu", "Std_Workbench", "Std_DockOverlay", "Std_ToggleBottomPanels",
     "Std_ViewStatusBar", _ARGUS_SEP,
     "&Advanced",  # already built in (compiled Argus builds): keep it as is
-    "@ADVANCED",
+    "@SUBMENU",
 ]
-_ARGUS_ADVANCED = [
+_ARGUS_VIEW_ADVANCED = [
     "Std_FreezeViews", "&Stereo", "Std_TextureMapping", "Std_ViewVR",
     "Std_ToggleNavigation", _ARGUS_SEP,
     "Std_LinkSelectActions", "Std_TreeViewActions",
 ]
 
+_ARGUS_EDIT_ORDER = [
+    "Std_Undo", "Std_Redo", _ARGUS_SEP,
+    "Std_Cut", "Std_Copy", "Std_Paste", "Std_DuplicateSelection", "Std_Delete", _ARGUS_SEP,
+    "Std_SelectAll", "Std_BoxSelection", "Std_BoxElementSelection", _ARGUS_SEP,
+    "Std_Placement", "Std_TransformManip", "Std_Alignment", _ARGUS_SEP,
+    "Std_Properties", "Std_Edit", "Std_UserEditMode", _ARGUS_SEP,
+    "Std_Refresh", "Std_SendToPythonConsole", _ARGUS_SEP,
+    "Std_DlgPreferences",
+]
+
+# menu name -> (order, submenu title, submenu order, a command that must be present)
+_ARGUS_MENUS = {
+    "&View": (_ARGUS_VIEW_ORDER, "&Advanced", _ARGUS_VIEW_ADVANCED, "Std_RandomColor"),
+    "&Edit": (_ARGUS_EDIT_ORDER, None, [], "Std_Undo"),
+}
+
+
 def _argus_key(action):
     data = action.data()
     return data if isinstance(data, str) else ""
 
-def _argus_arrange_view_menu(menu):
+
+def _argus_arrange_menu(menu, order, sub_title, sub_order, required):
     if menu is None or menu.property("argusArranged"):
         return
     actions = list(menu.actions())
-    if not any(_argus_key(a) == "Std_RandomColor" for a in actions):
-        return  # not the View menu we know; leave it alone
+    if not any(_argus_key(a) == required for a in actions):
+        return  # not the menu we know; leave it alone
 
     # Group actions by command; unknown ones follow the item they came after.
     groups = {}
     extras = {}
-    known = set(_ARGUS_VIEW_ORDER) | set(_ARGUS_ADVANCED)
+    known = set(order) | set(sub_order)
     prev = None
     for a in actions:
         key = _argus_key(a)
@@ -59,16 +79,23 @@ def _argus_arrange_view_menu(menu):
     for a in actions:
         menu.removeAction(a)
 
-    def add_list(target, order):
+    def build_submenu(parent):
+        sub = QtGui.QMenu(QtGui.QApplication.translate("Workbench", sub_title), parent)
+        sub.setObjectName(sub_title)
+        sub.menuAction().setData(sub_title)
+        add_list(sub, sub_order)
+        return sub.menuAction() if sub.actions() else None
+
+    def add_list(target, keys):
         pending_sep = False
         added = False
-        for key in order:
+        for key in keys:
             if key == _ARGUS_SEP:
                 pending_sep = added
                 continue
-            if key == "@ADVANCED":
-                items = [_argus_build_advanced(target, groups, extras)]
-                items = [i for i in items if i is not None]
+            if key == "@SUBMENU":
+                sub = build_submenu(target) if sub_title else None
+                items = [sub] if sub is not None else []
             else:
                 items = groups.get(key, []) + extras.get(key, [])
             if not items:
@@ -80,68 +107,71 @@ def _argus_arrange_view_menu(menu):
                 target.addAction(a)
             added = True
 
-    def _argus_build_advanced(parent, groups, extras):
-        sub = QtGui.QMenu(QtGui.QApplication.translate("Workbench", "&Advanced"), parent)
-        sub.setObjectName("&Advanced")
-        sub.menuAction().setData("&Advanced")
-        add_list(sub, _ARGUS_ADVANCED)
-        return sub.menuAction() if sub.actions() else None
-
-    # Items that came before anything known (prev=None) go first.
+    # Items that came before anything known go first.
     for a in extras.get(None, []):
         menu.addAction(a)
-    add_list(menu, _ARGUS_VIEW_ORDER)
+    add_list(menu, order)
     menu.setProperty("argusArranged", True)
 
-# Python wrappers of the main window and menu bar are kept for the whole session:
-# if they were garbage-collected, PySide would invalidate the wrappers of their
-# child menus while we are still using them.
+
+# Python wrappers of the main window, menu bar and menu actions are kept for the
+# whole session: if they were garbage-collected, PySide would invalidate the
+# wrappers of their child menus while we are still using them.
 _argus_keep = {}
 
-def _argus_find_view_menu():
-    mw = _argus_keep.get("mw")
-    if mw is None:
+
+def _argus_menu_bar():
+    if "mb" not in _argus_keep:
         mw = FreeCADGui.getMainWindow()
         if not mw:
             return None
         _argus_keep["mw"] = mw
         _argus_keep["mb"] = mw.menuBar()
-    for a in _argus_keep["mb"].actions():
-        if _argus_key(a) == "&View" and a.menu() is not None:
-            # Keep the menu's action wrapper too: dropping it invalidates the menu wrapper.
-            _argus_keep["view_action"] = a
-            return a.menu()
-    return None
+    return _argus_keep["mb"]
 
-def argus_apply_view_menu(*_args):
+
+def argus_apply_menus(*_args):
     try:
-        menu = _argus_find_view_menu()
-        if menu is None:
+        mb = _argus_menu_bar()
+        if mb is None:
             return
-        if not menu.property("argusHooked"):
-            menu.setProperty("argusHooked", True)
-            # Re-find the menu when it opens instead of holding on to this wrapper.
-            menu.aboutToShow.connect(argus_apply_view_menu)
-        _argus_arrange_view_menu(menu)
+        for a in mb.actions():
+            name = _argus_key(a)
+            if name not in _ARGUS_MENUS or a.menu() is None:
+                continue
+            _argus_keep["action " + name] = a
+            menu = a.menu()
+            if not menu.property("argusHooked"):
+                menu.setProperty("argusHooked", True)
+                # Re-find the menus when one opens instead of holding on to this wrapper.
+                menu.aboutToShow.connect(argus_apply_menus)
+            _argus_arrange_menu(menu, *_ARGUS_MENUS[name])
     except Exception as e:
-        FreeCAD.Console.PrintWarning("Argus: View menu order not applied: {}\n".format(e))
+        FreeCAD.Console.PrintWarning("Argus: menu order not applied: {}\n".format(e))
+
+
+# Kept under its old name for anything that already calls it.
+argus_apply_view_menu = argus_apply_menus
+
 
 def _argus_on_workbench(*_args):
     # Menus are rebuilt during the switch; rearrange once it has finished.
-    QtCore.QTimer.singleShot(0, argus_apply_view_menu)
+    QtCore.QTimer.singleShot(0, argus_apply_menus)
+
 
 def _argus_hook_workbench_switch():
     try:
-        _argus_find_view_menu()
+        _argus_menu_bar()
         mw = _argus_keep.get("mw")
         if mw is not None and not mw.property("argusViewMenuHooked"):
             mw.setProperty("argusViewMenuHooked", True)
             mw.workbenchActivated.connect(_argus_on_workbench)
     except Exception as e:
-        FreeCAD.Console.PrintWarning("Argus: View menu hook failed: {}\n".format(e))
-    argus_apply_view_menu()
+        FreeCAD.Console.PrintWarning("Argus: menu hook failed: {}\n".format(e))
+    argus_apply_menus()
+
 
 def install():
-    """Hook the View menu reorder into the main window (call once at GUI start)."""
+    """Hook the menu reorder into the main window (call once at GUI start)."""
     QtCore.QTimer.singleShot(0, _argus_hook_workbench_switch)
-    QtCore.QTimer.singleShot(1000, argus_apply_view_menu)
+    QtCore.QTimer.singleShot(1000, argus_apply_menus)
