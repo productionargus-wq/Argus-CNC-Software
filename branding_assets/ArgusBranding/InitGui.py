@@ -56,3 +56,10 @@ if FreeCAD.GuiUp:
     QtCore.QTimer.singleShot(100, enforce_argus_branding)
     QtCore.QTimer.singleShot(300, enforce_argus_branding)
     QtCore.QTimer.singleShot(800, enforce_argus_branding)
+
+    # Argus View menu order (code lives in ArgusViewMenu.py next to this file)
+    try:
+        import ArgusViewMenu
+        ArgusViewMenu.install()
+    except Exception as e:
+        FreeCAD.Console.PrintWarning("Argus: View menu order not loaded: {}\n".format(e))
